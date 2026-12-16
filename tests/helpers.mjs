@@ -4,6 +4,12 @@ import path from "node:path";
 import process from "node:process";
 import { spawnSync } from "node:child_process";
 
+// Keep the suite hermetic when it runs inside a Claude Code session that has this plugin
+// installed: without this, spawned scripts would write job state into the real plugin data
+// directory and filter jobs by the live session id.
+delete process.env.CLAUDE_PLUGIN_DATA;
+delete process.env.CODEX_COMPANION_SESSION_ID;
+
 export function makeTempDir(prefix = "codex-plugin-test-") {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }

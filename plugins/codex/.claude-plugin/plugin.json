@@ -1,8 +1,12 @@
 {
   "name": "codex",
-  "version": "1.0.6",
-  "description": "Use Codex from Claude Code to review code or delegate tasks.",
+  "version": "2.0.0",
+  "description": "Use Codex from Claude Code to review code or delegate tasks (exec-based fork, based on openai/codex-plugin-cc).",
   "author": {
-    "name": "OpenAI"
-  }
+    "name": "Tom Gagne",
+    "url": "https://github.com/tggagne/codex-plugin-cc"
+  },
+  "homepage": "https://github.com/tggagne/codex-plugin-cc",
+  "repository": "https://github.com/tggagne/codex-plugin-cc",
+  "license": "Apache-2.0"
 }

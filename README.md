@@ -1,17 +1,53 @@
-# Codex plugin for Claude Code
+# Codex plugin for Claude Code (exec-based fork)
 
 Use Codex from inside Claude Code for code reviews or to delegate tasks to Codex.
 
-This plugin is for Claude Code users who want an easy way to start using Codex from the workflow
-they already have.
+This is a fork of [openai/codex-plugin-cc](https://github.com/openai/codex-plugin-cc), maintained at
+[tggagne/codex-plugin-cc](https://github.com/tggagne/codex-plugin-cc). It is not affiliated with or
+endorsed by OpenAI. The commands work the same way as upstream's; what changes is how the plugin runs Codex.
 
-<video src="./docs/plugin-demo.webm" controls muted playsinline autoplay></video>
+## What This Fork Changes
+
+Upstream drives a long-lived Codex app server, shared through a per-session broker. This fork runs every
+Codex call (task, review, adversarial review, stop-gate review) as one finite `codex exec` process that
+exits when the run ends. That gives:
+
+- **No "Codex Companion Task" sessions in the Codex desktop app.** Exec runs do not appear in its list, so there is nothing to clean up afterwards.
+- **Token usage is always recorded.** Every run writes its own rollout log under `~/.codex/sessions`; the plugin never asks for an ephemeral run.
+- **No broker and no leaked processes.** Each Codex process belongs to its job: cancelling a job, ending the Claude session, or the stop-gate timeout stops the Codex process too.
+- **Resume never silently starts over.** `--resume` continues the exact Codex thread recorded by the plugin's last task in this repository, or fails with a clear message. It never picks "the most recent session" and never falls back to a fresh thread.
+
+`/codex:transfer` is removed: it depended on the app server's session importer.
+
+### Install This Fork
+
+Disable or uninstall the original plugin first, so the two `codex` plugins do not collide:
+
+```bash
+/plugin uninstall codex@openai-codex
+```
+
+Then add this marketplace and install the plugin from it:
+
+```bash
+/plugin marketplace add tggagne/codex-plugin-cc
+/plugin install codex@tggagne-codex
+/reload-plugins
+/codex:setup
+```
+
+### Minimum Codex CLI
+
+The plugin needs a Codex CLI whose `codex exec`, `codex exec resume` and `codex exec review` accept
+`--json` and `--output-last-message` (and `--output-schema` on `codex exec`). It was built against
+codex-cli 0.177.4. `/codex:setup`, and every run, checks this and names the missing capability; upgrade with
+`npm install -g @openai/codex@latest`.
 
 ## What You Get
 
 - `/codex:review` for a normal read-only Codex review
 - `/codex:adversarial-review` for a steerable challenge review
-- `/codex:rescue`, `/codex:transfer`, `/codex:status`, `/codex:result`, and `/codex:cancel` to delegate work, hand off sessions, and manage background jobs
+- `/codex:rescue`, `/codex:status`, `/codex:result`, and `/codex:cancel` to delegate work and manage background jobs
 
 ## Requirements
 
@@ -19,27 +55,9 @@ they already have.
   - Usage will contribute to your Codex usage limits. [Learn more](https://developers.openai.com/codex/pricing).
 - **Node.js 18.18 or later**
 
-## Install
+## Setup
 
-Add the marketplace in Claude Code:
-
-```bash
-/plugin marketplace add openai/codex-plugin-cc
-```
-
-Install the plugin:
-
-```bash
-/plugin install codex@openai-codex
-```
-
-Reload plugins:
-
-```bash
-/reload-plugins
-```
-
-Then run:
+After [installing this fork](#install-this-fork), run:
 
 ```bash
 /codex:setup
@@ -139,6 +157,8 @@ Use it when you want Codex to:
 
 It supports `--background`, `--wait`, `--resume`, and `--fresh`. If you omit `--resume` and `--fresh`, the plugin can offer to continue the latest rescue thread for this repo.
 
+`--resume` continues the newest finished rescue task from the current Claude session that recorded a Codex thread. Reviews and stop-gate reviews are never resumed. If there is no such task, or that thread is still running, the command fails and tells you what to do instead.
+
 Examples:
 
 ```bash
@@ -161,21 +181,6 @@ Ask Codex to redesign the database connection to be more resilient.
 - if you do not pass `--model` or `--effort`, Codex chooses its own defaults.
 - if you say `spark`, the plugin maps that to `gpt-5.3-codex-spark`
 - follow-up rescue requests can continue the latest Codex task in the repo
-
-### `/codex:transfer`
-
-Creates a persistent Codex thread from the current Claude Code session and prints a `codex resume <session-id>` command.
-
-Use it when you started a debugging or implementation conversation in Claude Code and want to continue that same context directly in Codex.
-
-Examples:
-
-```bash
-/codex:transfer
-/codex:transfer --source ~/.claude/projects/-Users-me-repo/<session-id>.jsonl
-```
-
-The plugin's existing `SessionStart` hook supplies the current transcript path automatically; `--source` is available as a manual override. The transfer uses Codex's external-agent session importer, so it follows the same conversion rules as importing Claude history in the Codex App and creates visible turns that can be continued in the App or TUI. The source must be under `~/.claude/projects`, and older Codex versions that do not expose session import must be upgraded before using this command.
 
 ### `/codex:status`
 
@@ -266,7 +271,7 @@ Then check in with:
 
 ## Codex Integration
 
-The Codex plugin wraps the [Codex app server](https://developers.openai.com/codex/app-server). It uses the global `codex` binary installed in your environment and [applies the same configuration](https://developers.openai.com/codex/config-basic).
+The plugin runs the global `codex` binary installed in your environment as `codex exec` and [applies the same configuration](https://developers.openai.com/codex/config-basic).
 
 ### Common Configurations
 
@@ -287,9 +292,7 @@ Check out the Codex docs for more [configuration options](https://developers.ope
 
 ### Moving The Work Over To Codex
 
-Delegated tasks and any [stop gate](#what-does-the-review-gate-do) run can also be directly resumed inside Codex by running `codex resume` either with the specific session ID you received from running `/codex:result` or `/codex:status` or by selecting it from the list.
-
-This way you can review the Codex work or continue the work there.
+`/codex:result` and `/codex:status` show each run's Codex session ID. You can continue that thread from a terminal with `codex exec resume <session-id>`, or interactively with `codex resume <session-id>`; both take a session ID. Exec runs do not appear in the Codex desktop app's session list.
 
 ## FAQ
 
@@ -301,7 +304,7 @@ If you only use Claude Code today and have not used Codex yet, you will also nee
 
 ### Does the plugin use a separate Codex runtime?
 
-No. This plugin delegates through your local [Codex CLI](https://developers.openai.com/codex/cli/) and [Codex app server](https://developers.openai.com/codex/app-server/) on the same machine.
+No. This plugin delegates through your local [Codex CLI](https://developers.openai.com/codex/cli/) on the same machine.
 
 That means:
 

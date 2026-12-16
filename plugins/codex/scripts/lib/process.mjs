@@ -117,6 +117,51 @@ export function terminateProcessTree(pid, options = {}) {
   }
 }
 
+// EPERM here means a zombie awaiting its parent (macOS reports that for a group of zombies) or a
+// pid now owned by someone else; neither is ours to keep signalling.
+function processTargetExists(target, killImpl) {
+  try {
+    killImpl(target, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Sends SIGTERM to a process group (or the process when it leads no group), waits up to
+ * `graceMs` for it to exit, then sends SIGKILL. On Windows taskkill /T /F is already forceful.
+ */
+export async function terminateProcessTreeAndWait(pid, options = {}) {
+  const outcome = terminateProcessTree(pid, options);
+  const platform = options.platform ?? process.platform;
+  if (!outcome.delivered || platform === "win32") {
+    return { ...outcome, forced: false };
+  }
+
+  const killImpl = options.killImpl ?? process.kill.bind(process);
+  const target = outcome.method === "process-group" ? -pid : pid;
+  const graceMs = options.graceMs ?? 2000;
+  const pollMs = options.pollMs ?? 50;
+  const deadline = Date.now() + graceMs;
+  while (Date.now() < deadline) {
+    if (!processTargetExists(target, killImpl)) {
+      return { ...outcome, forced: false };
+    }
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  }
+
+  try {
+    killImpl(target, "SIGKILL");
+    return { ...outcome, forced: true };
+  } catch (error) {
+    if (error?.code === "ESRCH" || error?.code === "EPERM") {
+      return { ...outcome, forced: false };
+    }
+    throw error;
+  }
+}
+
 export function formatCommandFailure(result) {
   const parts = [`${result.command} ${result.args.join(" ")}`.trim()];
   if (result.signal) {

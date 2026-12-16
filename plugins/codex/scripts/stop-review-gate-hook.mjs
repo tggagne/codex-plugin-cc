@@ -6,13 +6,15 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { getCodexAvailability } from "./lib/codex.mjs";
+import { describeCodexUnavailable, getCodexAvailability } from "./lib/codex-exec.mjs";
 import { loadPromptTemplate, interpolateTemplate } from "./lib/prompts.mjs";
 import { getConfig, listJobs } from "./lib/state.mjs";
 import { sortJobsNewestFirst } from "./lib/job-control.mjs";
 import { SESSION_ID_ENV } from "./lib/tracked-jobs.mjs";
 import { resolveWorkspaceRoot } from "./lib/workspace.mjs";
 
+// Kept below the Stop hook's own timeout in hooks.json (960 s) so that, on expiry, the companion
+// receives SIGTERM, stops its Codex process group, and exits before Claude Code kills this hook.
 const STOP_REVIEW_TIMEOUT_MS = 15 * 60 * 1000;
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(SCRIPT_DIR, "..");
@@ -62,8 +64,7 @@ function buildSetupNote(cwd) {
     return null;
   }
 
-  const detail = availability.detail ? ` ${availability.detail}.` : "";
-  return `Codex is not set up for the review gate.${detail} Run /codex:setup.`;
+  return `Codex is not set up for the review gate. ${describeCodexUnavailable(availability)}`;
 }
 
 function parseStopReviewOutput(rawOutput) {
@@ -106,7 +107,8 @@ function runStopReview(cwd, input = {}) {
     cwd,
     env: childEnv,
     encoding: "utf8",
-    timeout: STOP_REVIEW_TIMEOUT_MS
+    timeout: STOP_REVIEW_TIMEOUT_MS,
+    killSignal: "SIGTERM"
   });
 
   if (result.error?.code === "ETIMEDOUT") {

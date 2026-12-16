@@ -79,8 +79,7 @@ test("continue is not exposed as a user-facing command", () => {
     "result.md",
     "review.md",
     "setup.md",
-    "status.md",
-    "transfer.md"
+    "status.md"
   ]);
 });
 
@@ -164,21 +163,17 @@ test("rescue command absorbs continue semantics", () => {
   assert.match(readme, /uses the same review target selection as `\/codex:review`/i);
   assert.match(readme, /--base main challenge whether this was the right caching and retry design/);
   assert.match(readme, /### `\/codex:rescue`/);
-  assert.match(readme, /### `\/codex:transfer`/);
+  assert.doesNotMatch(readme, /### `\/codex:transfer`/);
   assert.match(readme, /### `\/codex:status`/);
   assert.match(readme, /### `\/codex:result`/);
   assert.match(readme, /### `\/codex:cancel`/);
 });
 
-test("transfer, result, and cancel commands are exposed as deterministic runtime entrypoints", () => {
-  const transfer = read("commands/transfer.md");
+test("result and cancel commands are exposed as deterministic runtime entrypoints", () => {
   const result = read("commands/result.md");
   const cancel = read("commands/cancel.md");
   const resultHandling = read("skills/codex-result-handling/SKILL.md");
 
-  assert.match(transfer, /disable-model-invocation:\s*true/);
-  assert.match(transfer, /codex-companion\.mjs" transfer "\$ARGUMENTS"/);
-  assert.match(transfer, /codex resume <session-id>/);
   assert.match(result, /disable-model-invocation:\s*true/);
   assert.match(result, /codex-companion\.mjs" result "\$ARGUMENTS"/);
   assert.match(cancel, /disable-model-invocation:\s*true/);
@@ -222,4 +217,35 @@ test("setup command can offer Codex install and still points users to codex logi
   assert.match(readme, /offer to install Codex for you/i);
   assert.match(readme, /\/codex:setup --enable-review-gate/);
   assert.match(readme, /\/codex:setup --disable-review-gate/);
+});
+
+test("stop hook timeout leaves room for the stop gate to stop its Codex process", () => {
+  const hooks = JSON.parse(read("hooks/hooks.json"));
+  const stopTimeoutSeconds = hooks.hooks.Stop[0].hooks[0].timeout;
+  const gateSource = read("scripts/stop-review-gate-hook.mjs");
+  const gateLimitMinutes = Number(gateSource.match(/STOP_REVIEW_TIMEOUT_MS = (\d+) \* 60 \* 1000/)[1]);
+  assert.ok(stopTimeoutSeconds > gateLimitMinutes * 60);
+});
+
+test("runtime code never asks Codex for an ephemeral or unpersisted run", () => {
+  const scriptsDir = path.join(PLUGIN_ROOT, "scripts");
+  const files = fs
+    .readdirSync(scriptsDir, { recursive: true })
+    .filter((name) => name.endsWith(".mjs"))
+    .map((name) => path.join(scriptsDir, name));
+  assert.ok(files.length > 0);
+  for (const file of files) {
+    const source = fs.readFileSync(file, "utf8");
+    assert.doesNotMatch(source, /ephemeral|persistThread/i, file);
+  }
+});
+
+test("fork identity keeps the codex plugin name under the tggagne-codex marketplace", () => {
+  const marketplace = JSON.parse(fs.readFileSync(path.join(ROOT, ".claude-plugin", "marketplace.json"), "utf8"));
+  const plugin = JSON.parse(read(".claude-plugin/plugin.json"));
+  assert.equal(marketplace.name, "tggagne-codex");
+  assert.deepEqual(marketplace.plugins.map((entry) => entry.name), ["codex"]);
+  assert.equal(plugin.name, "codex");
+  assert.match(plugin.description, /based on openai\/codex-plugin-cc/);
+  assert.doesNotMatch(JSON.stringify(marketplace), /"name":\s*"OpenAI"/);
 });

@@ -1,6 +1,5 @@
 import fs from "node:fs";
 
-import { getSessionRuntimeStatus } from "./codex.mjs";
 import { getConfig, listJobs, readJobFile, resolveJobFile } from "./state.mjs";
 import { SESSION_ID_ENV } from "./tracked-jobs.mjs";
 import { resolveWorkspaceRoot } from "./workspace.mjs";
@@ -122,7 +121,7 @@ function inferLegacyJobPhase(job, progressPreview = []) {
 
   for (let index = progressPreview.length - 1; index >= 0; index -= 1) {
     const line = progressPreview[index].toLowerCase();
-    if (line.startsWith("starting codex") || line.startsWith("thread ready") || line.startsWith("turn started")) {
+    if (line.startsWith("starting codex") || line.startsWith("resuming codex") || line.startsWith("thread ready") || line.startsWith("turn started")) {
       return "starting";
     }
     if (line.startsWith("reviewer started") || line.includes("review mode")) {
@@ -231,7 +230,6 @@ export function buildStatusSnapshot(cwd, options = {}) {
   return {
     workspaceRoot,
     config,
-    sessionRuntime: getSessionRuntimeStatus(options.env, workspaceRoot),
     running,
     latestFinished,
     recent,
@@ -306,3 +304,60 @@ export function resolveCancelableJob(cwd, reference, options = {}) {
 
   throw new Error("No active Codex jobs to cancel.");
 }
+
+const STOP_GATE_KIND = "stop-gate";
+const STOP_GATE_TITLE = "Codex Stop Gate Review";
+
+function isActiveJob(job) {
+  return job.status === "queued" || job.status === "running";
+}
+
+function isStopGateJob(job) {
+  return job.kind === STOP_GATE_KIND || job.title === STOP_GATE_TITLE;
+}
+
+function isFinishedTaskJob(job) {
+  return job.jobClass === "task" && !isStopGateJob(job) && !isActiveJob(job);
+}
+
+/**
+ * The task thread `--resume` continues: the newest finished task job with a recorded Codex
+ * thread id. When the Claude session is known, only that session's jobs qualify; without a
+ * session id, any task in the workspace does. Review and stop-gate jobs never qualify.
+ */
+export function findResumableTaskJob(jobs, sessionId = null) {
+  return (
+    sortJobsNewestFirst(jobs).find(
+      (job) => isFinishedTaskJob(job) && job.threadId && (!sessionId || job.sessionId === sessionId)
+    ) ?? null
+  );
+}
+
+export function resolveResumeThread(cwd, options = {}) {
+  const workspaceRoot = resolveWorkspaceRoot(cwd);
+  const jobs = listJobs(workspaceRoot);
+  const sessionId = getCurrentSessionId(options);
+  const candidate = findResumableTaskJob(jobs, sessionId);
+
+  if (!candidate) {
+    if (jobs.some((job) => isFinishedTaskJob(job) && (!sessionId || job.sessionId === sessionId))) {
+      throw new Error(
+        "No previous Codex task in this repository recorded a Codex thread id, so there is nothing to resume. Start a fresh task instead (drop --resume, or pass --fresh)."
+      );
+    }
+    throw new Error(
+      "No previous Codex task thread was found for this repository. Start a fresh task instead (drop --resume, or pass --fresh)."
+    );
+  }
+
+  const running = jobs.find((job) => isActiveJob(job) && job.threadId === candidate.threadId);
+  if (running) {
+    throw new Error(
+      `Codex thread ${candidate.threadId} already has a running job (${running.id}). Check /codex:status ${running.id} or stop it with /codex:cancel ${running.id}, then resume.`
+    );
+  }
+
+  return { job: candidate, threadId: candidate.threadId };
+}
+
+export { STOP_GATE_KIND };

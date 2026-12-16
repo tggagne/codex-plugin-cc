@@ -3,22 +3,13 @@
 import fs from "node:fs";
 import process from "node:process";
 
-import { terminateProcessTree } from "./lib/process.mjs";
-import { BROKER_ENDPOINT_ENV } from "./lib/app-server.mjs";
-import {
-  clearBrokerSession,
-  LOG_FILE_ENV,
-  loadBrokerSession,
-  PID_FILE_ENV,
-  sendBrokerShutdown,
-  teardownBrokerSession
-} from "./lib/broker-lifecycle.mjs";
-import { loadState, resolveStateFile, saveState } from "./lib/state.mjs";
-import { TRANSCRIPT_PATH_ENV } from "./lib/claude-session-transfer.mjs";
+import { terminateProcessTreeAndWait } from "./lib/process.mjs";
+import { listJobs, readJobFile, resolveJobFile, resolveStateFile, upsertJob, writeJobFile } from "./lib/state.mjs";
+import { appendLogLine, nowIso, SESSION_ID_ENV } from "./lib/tracked-jobs.mjs";
 import { resolveWorkspaceRoot } from "./lib/workspace.mjs";
 
-export const SESSION_ID_ENV = "CODEX_COMPANION_SESSION_ID";
 const PLUGIN_DATA_ENV = "CLAUDE_PLUGIN_DATA";
+const SESSION_END_MESSAGE = "Stopped because the Claude session ended.";
 
 function readHookInput() {
   const raw = fs.readFileSync(0, "utf8").trim();
@@ -39,78 +30,59 @@ function appendEnvVar(name, value) {
   fs.appendFileSync(process.env.CLAUDE_ENV_FILE, `export ${name}=${shellEscape(value)}\n`, "utf8");
 }
 
-function cleanupSessionJobs(cwd, sessionId) {
+function markStopped(workspaceRoot, job, completedAt) {
+  const patch = {
+    status: "cancelled",
+    phase: "cancelled",
+    pid: null,
+    codexPid: null,
+    errorMessage: SESSION_END_MESSAGE,
+    completedAt
+  };
+  const jobFile = resolveJobFile(workspaceRoot, job.id);
+  const stored = fs.existsSync(jobFile) ? readJobFile(jobFile) : job;
+  writeJobFile(workspaceRoot, job.id, { ...stored, ...patch, cancelledAt: completedAt });
+  upsertJob(workspaceRoot, { id: job.id, ...patch });
+  appendLogLine(job.logFile, SESSION_END_MESSAGE);
+}
+
+// Stops this session's still-running jobs. Finished job records stay: `--resume` reads them.
+async function stopSessionJobs(cwd, sessionId) {
   if (!cwd || !sessionId) {
     return;
   }
 
   const workspaceRoot = resolveWorkspaceRoot(cwd);
-  const stateFile = resolveStateFile(workspaceRoot);
-  if (!fs.existsSync(stateFile)) {
+  if (!fs.existsSync(resolveStateFile(workspaceRoot))) {
     return;
   }
 
-  const state = loadState(workspaceRoot);
-  const removedJobs = state.jobs.filter((job) => job.sessionId === sessionId);
-  if (removedJobs.length === 0) {
+  const runningJobs = listJobs(workspaceRoot).filter(
+    (job) => job.sessionId === sessionId && (job.status === "queued" || job.status === "running")
+  );
+  if (runningJobs.length === 0) {
     return;
   }
 
-  for (const job of removedJobs) {
-    const stillRunning = job.status === "queued" || job.status === "running";
-    if (!stillRunning) {
-      continue;
-    }
-    try {
-      terminateProcessTree(job.pid ?? Number.NaN);
-    } catch {
-      // Ignore teardown failures during session shutdown.
-    }
+  const completedAt = nowIso();
+  for (const job of runningJobs) {
+    markStopped(workspaceRoot, job, completedAt);
   }
 
-  saveState(workspaceRoot, {
-    ...state,
-    jobs: state.jobs.filter((job) => job.sessionId !== sessionId)
-  });
+  await Promise.all(
+    runningJobs.flatMap((job) =>
+      [job.pid, job.codexPid].map((pid) =>
+        terminateProcessTreeAndWait(pid ?? Number.NaN).catch(() => {
+          // Ignore teardown failures during session shutdown.
+        })
+      )
+    )
+  );
 }
 
 function handleSessionStart(input) {
   appendEnvVar(SESSION_ID_ENV, input.session_id);
-  appendEnvVar(TRANSCRIPT_PATH_ENV, input.transcript_path);
   appendEnvVar(PLUGIN_DATA_ENV, process.env[PLUGIN_DATA_ENV]);
-}
-
-async function handleSessionEnd(input) {
-  const cwd = input.cwd || process.cwd();
-  const brokerSession =
-    loadBrokerSession(cwd) ??
-    (process.env[BROKER_ENDPOINT_ENV]
-      ? {
-          endpoint: process.env[BROKER_ENDPOINT_ENV],
-          pidFile: process.env[PID_FILE_ENV] ?? null,
-          logFile: process.env[LOG_FILE_ENV] ?? null
-        }
-      : null);
-  const brokerEndpoint = brokerSession?.endpoint ?? null;
-  const pidFile = brokerSession?.pidFile ?? null;
-  const logFile = brokerSession?.logFile ?? null;
-  const sessionDir = brokerSession?.sessionDir ?? null;
-  const pid = brokerSession?.pid ?? null;
-
-  if (brokerEndpoint) {
-    await sendBrokerShutdown(brokerEndpoint);
-  }
-
-  cleanupSessionJobs(cwd, input.session_id || process.env[SESSION_ID_ENV]);
-  teardownBrokerSession({
-    endpoint: brokerEndpoint,
-    pidFile,
-    logFile,
-    sessionDir,
-    pid,
-    killProcess: terminateProcessTree
-  });
-  clearBrokerSession(cwd);
 }
 
 async function main() {
@@ -123,7 +95,7 @@ async function main() {
   }
 
   if (eventName === "SessionEnd") {
-    await handleSessionEnd(input);
+    await stopSessionJobs(input.cwd || process.cwd(), input.session_id || process.env[SESSION_ID_ENV]);
   }
 }
 

@@ -10,7 +10,7 @@ Run:
 node "${CLAUDE_PLUGIN_ROOT}/scripts/codex-companion.mjs" setup --json $ARGUMENTS
 ```
 
-If the result says Codex is unavailable and npm is available:
+If the result says Codex is unavailable (not installed, or too old for the plugin's `codex exec` runner) and npm is available:
 - Use `AskUserQuestion` exactly once to ask whether Claude should install Codex now.
 - Put the install option first and suffix it with `(Recommended)`.
 - Use these two options:

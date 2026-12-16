@@ -1,20 +1,22 @@
 {
-  "name": "openai-codex",
+  "name": "tggagne-codex",
   "owner": {
-    "name": "OpenAI"
+    "name": "Tom Gagne"
   },
   "metadata": {
-    "description": "Codex plugins to use in Claude Code for delegation and code review.",
-    "version": "1.0.6"
+    "description": "Fork of openai/codex-plugin-cc that runs every Codex call as a finite `codex exec` process. Not affiliated with or endorsed by OpenAI.",
+    "version": "2.0.0"
   },
   "plugins": [
     {
       "name": "codex",
-      "description": "Use Codex from Claude Code to review code or delegate tasks.",
-      "version": "1.0.6",
+      "description": "Use Codex from Claude Code to review code or delegate tasks (exec-based fork, based on openai/codex-plugin-cc).",
+      "version": "2.0.0",
       "author": {
-        "name": "OpenAI"
+        "name": "Tom Gagne",
+        "url": "https://github.com/tggagne/codex-plugin-cc"
       },
+      "homepage": "https://github.com/tggagne/codex-plugin-cc",
       "source": "./plugins/codex"
     }
   ]
