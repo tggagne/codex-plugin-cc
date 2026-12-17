@@ -147,6 +147,31 @@ function readStdin() {
   }
 }
 
+// Real \`codex exec review\` runs the review in a sub-thread: the stream reports zero usage and
+// the real totals only land in the sub-thread's rollout, whose session_meta names the parent.
+function writeReviewSubthreadRollout(parentThreadId) {
+  const codexHome = process.env.CODEX_HOME;
+  if (!codexHome) {
+    return;
+  }
+  const now = new Date();
+  const pad = (value) => String(value).padStart(2, "0");
+  const dir = require("node:path").join(codexHome, "sessions", String(now.getFullYear()), pad(now.getMonth() + 1), pad(now.getDate()));
+  fs.mkdirSync(dir, { recursive: true });
+  const lines = [
+    { type: "session_meta", payload: { id: parentThreadId + "-review", parent_thread_id: parentThreadId, source: { subagent: "review" } } },
+    { type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { input_tokens: 400, cached_input_tokens: 100, output_tokens: 50, reasoning_output_tokens: 0, total_tokens: 450 } } } },
+    { type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { input_tokens: 900, cached_input_tokens: 300, output_tokens: 70, reasoning_output_tokens: 5, total_tokens: 970 } } } }
+  ];
+  fs.writeFileSync(require("node:path").join(dir, "rollout-test-" + parentThreadId + "-review.jsonl"), lines.map((line) => JSON.stringify(line)).join("\\n") + "\\n");
+  // An unrelated rollout from the same day must not be counted.
+  fs.writeFileSync(
+    require("node:path").join(dir, "rollout-test-unrelated.jsonl"),
+    JSON.stringify({ type: "session_meta", payload: { id: "other", parent_thread_id: "someone-else" } }) + "\\n" +
+      JSON.stringify({ type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { input_tokens: 99999, output_tokens: 99999 } } } }) + "\\n"
+  );
+}
+
 function finishRun(parsed, finalMessage, items, threadId) {
   emit({ type: "turn.started" });
   for (const item of items) {
@@ -154,7 +179,12 @@ function finishRun(parsed, finalMessage, items, threadId) {
     emit({ type: "item.completed", item });
   }
   emit({ type: "item.completed", item: { id: "item_final", type: "agent_message", text: finalMessage } });
-  emit({ type: "turn.completed", usage: { input_tokens: 120, cached_input_tokens: 20, output_tokens: 30 } });
+  if (BEHAVIOR === "review-subthread" && parsed.mode === "review") {
+    writeReviewSubthreadRollout(threadId);
+    emit({ type: "turn.completed", usage: { input_tokens: 0, cached_input_tokens: 0, cache_write_input_tokens: 0, output_tokens: 0, reasoning_output_tokens: 0 } });
+  } else {
+    emit({ type: "turn.completed", usage: { input_tokens: 120, cached_input_tokens: 20, output_tokens: 30 } });
+  }
   if (parsed.outputFile) {
     fs.writeFileSync(parsed.outputFile, finalMessage);
   }
@@ -283,6 +313,8 @@ export function buildEnv(binDir) {
   const sep = process.platform === "win32" ? ";" : ":";
   return {
     ...process.env,
+    // Keep runs away from the real ~/.codex: the review runner reads rollouts from CODEX_HOME.
+    CODEX_HOME: path.join(binDir, "codex-home"),
     PATH: `${binDir}${sep}${process.env.PATH}`
   };
 }

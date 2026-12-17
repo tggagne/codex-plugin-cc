@@ -8,6 +8,8 @@
  */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import process from "node:process";
 
 import { binaryAvailable, runCommand } from "./process.mjs";
@@ -536,11 +538,127 @@ export async function runCodexTask(cwd, options) {
   });
 }
 
+const USAGE_FIELDS = ["input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens", "reasoning_output_tokens"];
+const ROLLOUT_HEADER_BYTES = 64 * 1024;
+// Slack for coarse file-system timestamps when picking rollouts written during the run.
+const ROLLOUT_MTIME_SLACK_MS = 2000;
+
+function usageIsEmpty(usage) {
+  if (!usage || typeof usage !== "object") {
+    return true;
+  }
+  return USAGE_FIELDS.every((field) => !usage[field]);
+}
+
+function resolveCodexHome() {
+  return process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
+}
+
+// Rollouts live under sessions/YYYY/MM/DD by local date; a run can straddle midnight.
+function sessionDayDirs(sessionsDir, sinceMs, untilMs) {
+  const dirs = new Set();
+  for (const time of [sinceMs, untilMs]) {
+    const date = new Date(time);
+    const pad = (value) => String(value).padStart(2, "0");
+    dirs.add(path.join(sessionsDir, String(date.getFullYear()), pad(date.getMonth() + 1), pad(date.getDate())));
+  }
+  return [...dirs];
+}
+
+function readRolloutHeader(filePath) {
+  let fd;
+  try {
+    fd = fs.openSync(filePath, "r");
+    const buffer = Buffer.alloc(ROLLOUT_HEADER_BYTES);
+    const bytesRead = fs.readSync(fd, buffer, 0, ROLLOUT_HEADER_BYTES, 0);
+    const firstLine = buffer.subarray(0, bytesRead).toString("utf8").split("\n", 1)[0];
+    return JSON.parse(firstLine);
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) {
+      fs.closeSync(fd);
+    }
+  }
+}
+
+function readRolloutTotalUsage(filePath) {
+  let lines;
+  try {
+    lines = fs.readFileSync(filePath, "utf8").split("\n");
+  } catch {
+    return null;
+  }
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    if (!lines[index].includes('"token_count"')) {
+      continue;
+    }
+    try {
+      const total = JSON.parse(lines[index]).payload?.info?.total_token_usage;
+      if (total && typeof total === "object") {
+        return total;
+      }
+    } catch {
+      // A torn line; keep looking further back.
+    }
+  }
+  return null;
+}
+
+/**
+ * `codex exec review` runs the review in a sub-thread whose usage never reaches the JSON
+ * stream: the parent's `turn.completed` reports zeros. The sub-thread's rollout names the
+ * parent in its session_meta, so its recorded totals are summed from there.
+ */
+export function findSubthreadUsage(parentThreadId, { sinceMs, untilMs = Date.now(), codexHome = resolveCodexHome() } = {}) {
+  if (!parentThreadId) {
+    return null;
+  }
+  const earliest = (sinceMs ?? untilMs) - ROLLOUT_MTIME_SLACK_MS;
+  const sum = Object.fromEntries(USAGE_FIELDS.map((field) => [field, 0]));
+  let found = false;
+  for (const dir of sessionDayDirs(path.join(codexHome, "sessions"), earliest, untilMs)) {
+    let names;
+    try {
+      names = fs.readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      if (!name.endsWith(".jsonl")) {
+        continue;
+      }
+      const filePath = path.join(dir, name);
+      try {
+        if (fs.statSync(filePath).mtimeMs < earliest) {
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      const header = readRolloutHeader(filePath);
+      if (header?.type !== "session_meta" || header.payload?.parent_thread_id !== parentThreadId) {
+        continue;
+      }
+      const total = readRolloutTotalUsage(filePath);
+      if (!total) {
+        continue;
+      }
+      found = true;
+      for (const field of USAGE_FIELDS) {
+        sum[field] += Number.isFinite(total[field]) ? total[field] : 0;
+      }
+    }
+  }
+  return found ? sum : null;
+}
+
 /**
  * Built-in review: `codex exec review --uncommitted | --base <ref> -c sandbox_mode=read-only [-m] --json -o <file>`.
  */
 export async function runCodexReview(cwd, options) {
   const targetArgs = options.target.mode === "branch" ? ["--base", options.target.baseRef] : ["--uncommitted"];
+  const startedAt = Date.now();
   emitProgress(options.onProgress, "Starting Codex review.", "reviewing");
   const result = await runCodexExec({
     args: [
@@ -561,6 +679,13 @@ export async function runCodexReview(cwd, options) {
     onProgress: options.onProgress,
     onSpawn: options.onSpawn
   });
+  if (usageIsEmpty(result.usage)) {
+    const subthreadUsage = findSubthreadUsage(result.threadId, { sinceMs: startedAt, codexHome: options.codexHome });
+    if (subthreadUsage) {
+      result.usage = subthreadUsage;
+      emitProgress(options.onProgress, `Review sub-thread usage${formatUsage(subthreadUsage)}.`, "finalizing");
+    }
+  }
   if (result.finalMessage) {
     emitLogBlock(options.onProgress, "Review output captured.", "Review output", result.finalMessage, "finalizing");
   }

@@ -581,6 +581,53 @@ test("task records the Codex thread id and token usage in the job", () => {
   );
 });
 
+test("native review records usage from Codex's review sub-thread when the stream reports zeros", () => {
+  const repo = makeTempDir();
+  const binDir = makeTempDir();
+  installFakeCodex(binDir, "review-subthread");
+  initGitRepo(repo);
+  fs.writeFileSync(path.join(repo, "README.md"), "hello\n");
+  run("git", ["add", "README.md"], { cwd: repo });
+  run("git", ["commit", "-m", "init"], { cwd: repo });
+  fs.writeFileSync(path.join(repo, "README.md"), "hello again\n");
+
+  const result = run("node", [SCRIPT, "review"], { cwd: repo, env: buildEnv(binDir) });
+  assert.equal(result.status, 0, result.stderr);
+
+  const stateDir = resolveStateDir(repo);
+  const state = JSON.parse(fs.readFileSync(path.join(stateDir, "state.json"), "utf8"));
+  const stored = JSON.parse(fs.readFileSync(path.join(stateDir, "jobs", `${state.jobs[0].id}.json`), "utf8"));
+  assert.deepEqual(stored.result.usage, {
+    input_tokens: 900,
+    cached_input_tokens: 300,
+    cache_write_input_tokens: 0,
+    output_tokens: 70,
+    reasoning_output_tokens: 5
+  });
+  const log = fs.readFileSync(state.jobs[0].logFile, "utf8");
+  assert.match(log, /Review sub-thread usage \(tokens: input 900, cached 300, output 70\)\./);
+});
+
+test("native review keeps the stream's usage when it is not empty", () => {
+  const repo = makeTempDir();
+  const binDir = makeTempDir();
+  installFakeCodex(binDir);
+  initGitRepo(repo);
+  fs.writeFileSync(path.join(repo, "README.md"), "hello\n");
+  run("git", ["add", "README.md"], { cwd: repo });
+  run("git", ["commit", "-m", "init"], { cwd: repo });
+  fs.writeFileSync(path.join(repo, "README.md"), "hello again\n");
+
+  const result = run("node", [SCRIPT, "review"], { cwd: repo, env: buildEnv(binDir) });
+  assert.equal(result.status, 0, result.stderr);
+
+  const stateDir = resolveStateDir(repo);
+  const state = JSON.parse(fs.readFileSync(path.join(stateDir, "state.json"), "utf8"));
+  const stored = JSON.parse(fs.readFileSync(path.join(stateDir, "jobs", `${state.jobs[0].id}.json`), "utf8"));
+  assert.deepEqual(stored.result.usage, { input_tokens: 120, cached_input_tokens: 20, output_tokens: 30 });
+  assert.doesNotMatch(fs.readFileSync(state.jobs[0].logFile, "utf8"), /Review sub-thread usage/);
+});
+
 test("setup and runs report a Codex CLI that lacks an exec capability", () => {
   const repo = makeTempDir();
   const binDir = makeTempDir();
