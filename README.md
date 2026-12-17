@@ -318,7 +318,12 @@ What differs from Claude Code:
   cancel a long one with the `codex-cancel` skill if you no longer want it.
 - **The review gate runs only on a normal end of a turn.** When enabled with `codex-setup`, the Stop
   hook reviews the agent's last reply, read from the conversation transcript, and keeps the agent
-  working if Codex finds a problem. A cancelled or failed turn is not reviewed.
+  working if Codex finds a problem. A cancelled or failed turn is not reviewed, and the gate keeps the
+  agent going at most once per turn, as Antigravity asks of Stop hooks, so a finding Codex keeps
+  reporting cannot loop it.
+- **Progress lines go to a file.** The skills send Codex's `[codex] ...` progress to
+  `codex-companion-progress.log` in the temp folder and show only the result, or the log's end if the
+  run fails. Each job's full log is also kept with its job state.
 - **Codex needs to run outside Antigravity's terminal sandbox.** The sandbox blocks reading
   `~/.codex/config.toml`; the skills tell the agent to run the command again outside it when that
   happens.

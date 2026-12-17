@@ -12,6 +12,7 @@ Find the plugin's runner once, then reuse it for every call in this conversation
 ```bash
 CODEX_COMPANION="$HOME/.gemini/config/plugins/codex/scripts/codex-companion.mjs"
 [ -f "$CODEX_COMPANION" ] || CODEX_COMPANION="$(git rev-parse --show-toplevel 2>/dev/null)/.agents/plugins/codex/scripts/codex-companion.mjs"
+CODEX_PROGRESS="${TMPDIR:-/tmp}/codex-companion-progress.log"
 ```
 
 Codex reads `~/.codex`, which Antigravity's terminal sandbox blocks. If a run fails with `Operation not permitted` on `~/.codex/config.toml`, run the same command again outside the sandbox.
@@ -19,7 +20,7 @@ Codex reads `~/.codex`, which Antigravity's terminal sandbox blocks. If a run fa
 Then run:
 
 ```bash
-node "$CODEX_COMPANION" task [--background] [--write] [--resume|--fresh] [--model <model|spark>] [--effort <none|minimal|low|medium|high|xhigh>] "<what Codex should do>"
+node "$CODEX_COMPANION" task [--background] [--write] [--resume|--fresh] [--model <model|spark>] [--effort <none|minimal|low|medium|high|xhigh>] "<what Codex should do>" 2>"$CODEX_PROGRESS"
 ```
 
 - Before running anything, make sure the request says what Codex should do. If the user gave no request, or only something to look at with no instruction (a link, a pull request, a file or an error message alone), ask what Codex should do with it, then run with their answer added. Starting Codex without a task only makes it ask the same question.
@@ -29,4 +30,4 @@ node "$CODEX_COMPANION" task [--background] [--write] [--resume|--fresh] [--mode
 - Add `--background` for long work or when the user asks for it. It returns a job id at once; check it later with the `codex-status` and `codex-result` skills.
 - Leave `--model` and `--effort` out unless the user names them. `spark` means `gpt-5.3-codex-spark`.
 
-Show the command's output to the user exactly as printed. Do not summarize it, add commentary, or act on its findings unless the user asks.
+The command's progress lines go to `$CODEX_PROGRESS`; do not show them. If the command fails, show the last 20 lines of that file. Otherwise show the command's output to the user exactly as printed. Do not summarize it, add commentary, or act on its findings unless the user asks.

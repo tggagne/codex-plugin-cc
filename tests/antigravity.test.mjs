@@ -60,7 +60,8 @@ test("normalizeHookInput passes Claude Code's fields through unchanged", () => {
     cwd: "/repo",
     transcriptPath: "/tmp/claude.jsonl",
     lastAssistantMessage: "Done.",
-    terminationReason: null
+    terminationReason: null,
+    continuationActive: false
   });
 });
 
@@ -128,6 +129,12 @@ test("stop decisions and reviewable stops follow each host's contract", () => {
   for (const reason of ["USER_CANCELED", "ERROR", "MAX_INVOCATIONS", "MAX_FORCED_INVOCATIONS"]) {
     assert.equal(isReviewableStop({ host: HOST_ANTIGRAVITY, terminationReason: reason }), false, reason);
   }
+  assert.equal(
+    isReviewableStop({ host: HOST_ANTIGRAVITY, terminationReason: "NO_TOOL_CALL", continuationActive: true }),
+    false,
+    "a stop during a continuation the hook already asked for is not reviewed again"
+  );
+  assert.equal(normalizeHookInput({ conversationId: "c", continuationActive: true }).continuationActive, true);
 });
 
 test("readSessionId prefers Claude Code's session id and falls back to Antigravity's conversation id", () => {
@@ -193,21 +200,26 @@ test("stop hook keeps an Antigravity agent working with continue and reviews its
   assert.equal(readJobs(repo)[0].sessionId, "conv-stop");
 });
 
-test("stop hook does not review an Antigravity stop that was cancelled or failed", () => {
+test("stop hook does not review an Antigravity stop that was cancelled, failed or already continued", () => {
   const repo = makeRepo();
   const binDir = makeTempDir();
   installFakeCodex(binDir);
   const env = buildEnv(binDir);
   assert.equal(run("node", [SCRIPT, "setup", "--enable-review-gate", "--json"], { cwd: repo, env }).status, 0);
 
-  for (const terminationReason of ["USER_CANCELED", "ERROR"]) {
+  const stops = [
+    { terminationReason: "USER_CANCELED" },
+    { terminationReason: "ERROR" },
+    { terminationReason: "NO_TOOL_CALL", continuationActive: true, executionNum: 1 }
+  ];
+  for (const stop of stops) {
     const result = run("node", [STOP_HOOK], {
       cwd: PLUGIN_ROOT,
       env,
-      input: JSON.stringify({ hookEventName: "Stop", conversationId: "conv-x", cwd: repo, terminationReason })
+      input: JSON.stringify({ hookEventName: "Stop", conversationId: "conv-x", cwd: repo, ...stop })
     });
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout.trim(), "", terminationReason);
+    assert.equal(result.stdout.trim(), "", JSON.stringify(stop));
   }
   const statePath = path.join(binDir, "fake-codex-state.json");
   const execs = fs.existsSync(statePath) ? JSON.parse(fs.readFileSync(statePath, "utf8")).execs : [];

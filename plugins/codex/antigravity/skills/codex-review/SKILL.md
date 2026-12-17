@@ -12,6 +12,7 @@ Find the plugin's runner once, then reuse it for every call in this conversation
 ```bash
 CODEX_COMPANION="$HOME/.gemini/config/plugins/codex/scripts/codex-companion.mjs"
 [ -f "$CODEX_COMPANION" ] || CODEX_COMPANION="$(git rev-parse --show-toplevel 2>/dev/null)/.agents/plugins/codex/scripts/codex-companion.mjs"
+CODEX_PROGRESS="${TMPDIR:-/tmp}/codex-companion-progress.log"
 ```
 
 Codex reads `~/.codex`, which Antigravity's terminal sandbox blocks. If a run fails with `Operation not permitted` on `~/.codex/config.toml`, run the same command again outside the sandbox.
@@ -19,7 +20,7 @@ Codex reads `~/.codex`, which Antigravity's terminal sandbox blocks. If a run fa
 Then run:
 
 ```bash
-node "$CODEX_COMPANION" review [--base <ref>] [--scope auto|working-tree|branch] [--model <model>]
+node "$CODEX_COMPANION" review [--base <ref>] [--scope auto|working-tree|branch] [--model <model>] 2>"$CODEX_PROGRESS"
 ```
 
 - With no flags it reviews uncommitted changes, or the branch against its base when the tree is clean.
@@ -27,4 +28,4 @@ node "$CODEX_COMPANION" review [--base <ref>] [--scope auto|working-tree|branch]
 - It takes no focus text. For a review aimed at a specific concern, use the `codex-adversarial-review` skill.
 - A review can take several minutes. If the terminal moves the command to the background, wait for it to finish; do not start it again.
 
-Show the command's output to the user exactly as printed. Do not summarize it, add commentary, or act on its findings unless the user asks.
+The command's progress lines go to `$CODEX_PROGRESS`; do not show them. If the command fails, show the last 20 lines of that file. Otherwise show the command's output to the user exactly as printed. Do not summarize it, add commentary, or act on its findings unless the user asks.

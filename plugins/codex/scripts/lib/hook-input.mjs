@@ -97,7 +97,9 @@ export function normalizeHookInput(raw = {}, options = {}) {
     transcriptPath,
     lastAssistantMessage: lastAssistantMessage.trim(),
     // Antigravity only: why the agent loop ended. Claude Code's Stop has no such field.
-    terminationReason: firstString(input.terminationReason)
+    terminationReason: firstString(input.terminationReason),
+    // Antigravity only: the agent is already doing work an earlier Stop hook asked for this turn.
+    continuationActive: input.continuationActive === true
   };
 }
 
@@ -109,11 +111,16 @@ export function blockStopDecision(host, reason) {
 /**
  * Whether a stop should be reviewed. Claude Code fires Stop when a turn ends; Antigravity fires it
  * whenever the agent loop ends, so only its normal end of a turn is reviewed, not a cancel, an
- * error or a hit limit.
+ * error or a hit limit. Antigravity's contract also asks a Stop hook not to keep the agent going
+ * again once it already has this turn (`continuationActive`), so that a finding Codex keeps
+ * reporting cannot loop the agent; the next user message starts a turn that is reviewed again.
  */
 export function isReviewableStop(normalized) {
   if (normalized.host !== HOST_ANTIGRAVITY) {
     return true;
+  }
+  if (normalized.continuationActive) {
+    return false;
   }
   return !normalized.terminationReason || normalized.terminationReason === "NO_TOOL_CALL";
 }
