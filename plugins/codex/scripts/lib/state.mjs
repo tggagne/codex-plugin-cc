@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { listWorktreeRoots } from "./git.mjs";
 import { resolveSettingsRoot, resolveWorkspaceRoot } from "./workspace.mjs";
 
 const STATE_VERSION = 1;
@@ -150,18 +151,45 @@ export function listJobs(cwd) {
   return loadState(cwd).jobs;
 }
 
+/**
+ * In a linked worktree, the worktree's own state file when it has one: versions before settings
+ * were shared saved them there. Null in a main checkout, or when the worktree has no state file.
+ */
+function legacyWorktreeStateRoot(cwd, settingsRoot) {
+  if (resolveStateFile(cwd) === resolveStateFile(settingsRoot)) {
+    return null;
+  }
+  return fs.existsSync(resolveStateFile(cwd)) ? cwd : null;
+}
+
 // Settings are shared by every worktree of a repository; jobs stay with their own worktree.
 export function setConfig(cwd, key, value) {
-  return updateState(resolveSettingsRoot(cwd), (state) => {
+  const settingsRoot = resolveSettingsRoot(cwd);
+  const setKey = (state) => {
     state.config = {
       ...state.config,
       [key]: value
     };
-  });
+  };
+  // Keep every worktree's older setting in step, so getConfig never finds one disagreeing.
+  const settingsFile = resolveStateFile(settingsRoot);
+  for (const worktree of listWorktreeRoots(settingsRoot)) {
+    if (resolveStateFile(worktree) !== settingsFile && fs.existsSync(resolveStateFile(worktree))) {
+      updateState(worktree, setKey);
+    }
+  }
+  return updateState(settingsRoot, setKey);
 }
 
 export function getConfig(cwd) {
-  return loadState(resolveSettingsRoot(cwd)).config;
+  const settingsRoot = resolveSettingsRoot(cwd);
+  const config = loadState(settingsRoot).config;
+  // A gate enabled in this worktree before settings were shared stays on.
+  const legacyRoot = legacyWorktreeStateRoot(cwd, settingsRoot);
+  if (legacyRoot && loadState(legacyRoot).config.stopReviewGate === true) {
+    return { ...config, stopReviewGate: true };
+  }
+  return config;
 }
 
 export function writeJobFile(cwd, jobId, payload) {

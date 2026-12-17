@@ -110,6 +110,18 @@ export function resolveMainWorktreeRoot(cwd) {
   return first ? first.slice("worktree ".length) : null;
 }
 
+/** Every checkout of the repository `cwd` belongs to (main checkout first); empty outside git. */
+export function listWorktreeRoots(cwd) {
+  const list = git(cwd, ["worktree", "list", "--porcelain"]);
+  if (list.status !== 0) {
+    return [];
+  }
+  return list.stdout
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith("worktree "))
+    .map((line) => line.slice("worktree ".length));
+}
+
 export function getRepoRoot(cwd) {
   return gitChecked(cwd, ["rev-parse", "--show-toplevel"]).stdout.trim();
 }

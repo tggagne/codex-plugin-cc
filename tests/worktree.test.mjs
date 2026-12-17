@@ -8,7 +8,7 @@ import { buildEnv, installFakeCodex } from "./fake-codex-fixture.mjs";
 import { initGitRepo, makeTempDir, run } from "./helpers.mjs";
 import { resolveMainWorktreeRoot } from "../plugins/codex/scripts/lib/git.mjs";
 import { resolveSettingsRoot } from "../plugins/codex/scripts/lib/workspace.mjs";
-import { listJobs } from "../plugins/codex/scripts/lib/state.mjs";
+import { listJobs, saveState } from "../plugins/codex/scripts/lib/state.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PLUGIN_ROOT = path.join(ROOT, "plugins", "codex");
@@ -90,4 +90,25 @@ test("jobs stay with the worktree they ran in", () => {
   assert.equal(run("node", [SCRIPT, "task", "in the worktree"], { cwd: worktree, env }).status, 0);
   assert.equal(listJobs(worktree).length, 1);
   assert.equal(listJobs(hub).length, 0, "the main checkout does not list the worktree's job");
+});
+
+test("a gate enabled in a worktree before settings were shared stays on until it is turned off", () => {
+  const { hub, worktree } = makeRepoWithWorktree();
+  const binDir = makeTempDir();
+  installFakeCodex(binDir);
+  const env = buildEnv(binDir);
+  // What an earlier version left behind: the setting in the worktree's own state file.
+  saveState(worktree, { config: { stopReviewGate: true }, jobs: [] });
+
+  assert.equal(gateEnabled(worktree, env), true, "the worktree's earlier setting is honoured");
+  assert.equal(gateEnabled(hub, env), false, "it does not leak into the main checkout");
+
+  assert.equal(gateEnabled(hub, env, "--disable-review-gate"), false);
+  assert.equal(gateEnabled(worktree, env), false, "turning the gate off in the main checkout clears it");
+
+  assert.equal(gateEnabled(worktree, env, "--enable-review-gate"), true);
+  assert.equal(gateEnabled(hub, env), true);
+  assert.equal(gateEnabled(worktree, env, "--disable-review-gate"), false);
+  assert.equal(gateEnabled(hub, env), false);
+  assert.equal(gateEnabled(worktree, env), false, "turning it off from the worktree clears both");
 });
