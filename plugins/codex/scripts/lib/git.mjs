@@ -87,6 +87,29 @@ export function ensureGitRepository(cwd) {
   return result.stdout.trim();
 }
 
+/**
+ * The main checkout of the repository `cwd` belongs to, when `cwd` is in a linked worktree
+ * (`git worktree add`); null anywhere else, including the main checkout itself, a submodule and
+ * outside a repository. For a bare repository with worktrees it is the bare repository's folder.
+ */
+export function resolveMainWorktreeRoot(cwd) {
+  const dirs = git(cwd, ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"]);
+  if (dirs.status !== 0) {
+    return null;
+  }
+  const [gitDir, commonDir] = dirs.stdout.split(/\r?\n/).map((line) => line.trim());
+  if (!gitDir || !commonDir || path.resolve(gitDir) === path.resolve(commonDir)) {
+    return null;
+  }
+  // `git worktree list` always names the main worktree first.
+  const list = git(cwd, ["worktree", "list", "--porcelain"]);
+  if (list.status !== 0) {
+    return null;
+  }
+  const first = list.stdout.split(/\r?\n/).find((line) => line.startsWith("worktree "));
+  return first ? first.slice("worktree ".length) : null;
+}
+
 export function getRepoRoot(cwd) {
   return gitChecked(cwd, ["rev-parse", "--show-toplevel"]).stdout.trim();
 }

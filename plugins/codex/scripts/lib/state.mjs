@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { resolveWorkspaceRoot } from "./workspace.mjs";
+import { resolveSettingsRoot, resolveWorkspaceRoot } from "./workspace.mjs";
 
 const STATE_VERSION = 1;
 const PLUGIN_DATA_ENV = "CLAUDE_PLUGIN_DATA";
@@ -150,8 +150,9 @@ export function listJobs(cwd) {
   return loadState(cwd).jobs;
 }
 
+// Settings are shared by every worktree of a repository; jobs stay with their own worktree.
 export function setConfig(cwd, key, value) {
-  return updateState(cwd, (state) => {
+  return updateState(resolveSettingsRoot(cwd), (state) => {
     state.config = {
       ...state.config,
       [key]: value
@@ -160,7 +161,7 @@ export function setConfig(cwd, key, value) {
 }
 
 export function getConfig(cwd) {
-  return loadState(cwd).config;
+  return loadState(resolveSettingsRoot(cwd)).config;
 }
 
 export function writeJobFile(cwd, jobId, payload) {
