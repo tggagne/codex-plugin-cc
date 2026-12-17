@@ -1,6 +1,6 @@
-# Codex plugin for Claude Code (exec-based fork)
+# Codex plugin for Claude Code and Antigravity (exec-based fork)
 
-Use Codex from inside Claude Code for code reviews or to delegate tasks to Codex.
+Use Codex from inside Claude Code or Google Antigravity (`agy`) for code reviews or to delegate tasks to Codex.
 
 This is a fork of [openai/codex-plugin-cc](https://github.com/openai/codex-plugin-cc), maintained at
 [tggagne/codex-plugin-cc](https://github.com/tggagne/codex-plugin-cc). It is not affiliated with or
@@ -26,6 +26,7 @@ exits when the run ends. That gives:
 - **No "Codex Companion Task" sessions in the Codex desktop app.** Exec runs do not appear in its list, so there is nothing to clean up afterwards.
 - **Token usage is always recorded.** Every run writes its own rollout log under `~/.codex/sessions`; the plugin never asks for an ephemeral run.
 - **No broker and no leaked processes.** Each Codex process belongs to its job: cancelling a job, ending the Claude session, or the stop-gate timeout stops the Codex process too.
+- **It also installs in Google Antigravity.** The same plugin folder works in Claude Code and in Antigravity's CLI (`agy`). See [Using It In Antigravity](#using-it-in-antigravity).
 - **Resume never silently starts over.** `--resume` continues the exact Codex thread recorded by the plugin's last task in this repository, or fails with a clear message. It never picks "the most recent session" and never falls back to a fresh thread.
 
 ### What Happened To `/codex:transfer`
@@ -42,6 +43,8 @@ Claude history, so you can do the same conversion from the app. Unlike the compa
 thread is meant to show up there.
 
 ### Install This Fork
+
+These steps are for Claude Code. For Antigravity, see [Using It In Antigravity](#using-it-in-antigravity).
 
 Disable or uninstall the original plugin first, so the two `codex` plugins do not collide:
 
