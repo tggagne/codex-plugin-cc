@@ -291,6 +291,51 @@ Then check in with:
 /codex:result
 ```
 
+## Using It In Antigravity
+
+The same plugin folder also installs in Google Antigravity's CLI (`agy`). Antigravity reads its own
+manifest (`.antigravity-plugin/plugin.json`), its own skills (`antigravity/skills/`) and the root
+`hooks.json`; Claude Code reads none of these, and Antigravity skips Claude's `commands/` and
+`hooks/hooks.json`, so neither host sees the other's files. Both run the same
+`scripts/codex-companion.mjs`.
+
+```bash
+git clone https://github.com/tggagne/codex-plugin-cc
+agy plugin install codex-plugin-cc/plugins/codex
+```
+
+Antigravity has no slash commands, so each command is a skill the agent picks from your request:
+`codex-review`, `codex-adversarial-review`, `codex-rescue`, `codex-status`, `codex-result`,
+`codex-cancel` and `codex-setup`. Ask in plain words, for example "have Codex review my changes against
+main" or "ask Codex to find why the retry test is flaky". The flags are the same as in Claude Code.
+
+What differs from Claude Code:
+
+- **Jobs belong to the conversation.** Status, result, cancel and resume use Antigravity's
+  conversation id, as they use the Claude session id under Claude Code.
+- **Nothing stops jobs when a conversation ends.** Antigravity has no session-end event, so a
+  background job keeps running until Codex finishes, then exits. No Codex process outlives its job, but
+  cancel a long one with the `codex-cancel` skill if you no longer want it.
+- **The review gate runs only on a normal end of a turn.** When enabled with `codex-setup`, the Stop
+  hook reviews the agent's last reply, read from the conversation transcript, and keeps the agent
+  working if Codex finds a problem. A cancelled or failed turn is not reviewed, and the gate keeps the
+  agent going at most once per turn, as Antigravity asks of Stop hooks, so a finding Codex keeps
+  reporting cannot loop it.
+- **Progress lines go to a file.** The skills send Codex's `[codex] ...` progress to
+  `codex-companion-progress.log` in the temp folder and show only the result, or the log's end if the
+  run fails. Each job's full log is also kept with its job state.
+- **Codex needs to run outside Antigravity's terminal sandbox.** The sandbox blocks reading
+  `~/.codex/config.toml`; the skills tell the agent to run the command again outside it when that
+  happens.
+- **Start `agy` from a normal terminal, not from a Claude Code shell.** A Claude Code shell exports
+  `CODEX_COMPANION_SESSION_ID` and `CLAUDE_PLUGIN_DATA`, and jobs started under them are filed under
+  that Claude session instead of the Antigravity conversation.
+- **Job state lives in the system temp folder** (`codex-companion/` under it), because Antigravity has
+  no per-plugin data folder for the agent's shell.
+- **The `codex-rescue` subagent is Claude-only.** `agy plugin validate` reports its `tools: Bash`
+  frontmatter as an error and skips it, and warns that `commands/` and `hooks/hooks.json` are never
+  loaded. These are expected: the files are Claude Code's. Use the `codex-rescue` skill instead.
+
 ## Codex Integration
 
 The plugin runs the global `codex` binary installed in your environment as `codex exec` and [applies the same configuration](https://developers.openai.com/codex/config-basic).

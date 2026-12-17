@@ -10,7 +10,8 @@ import { describeCodexUnavailable, getCodexAvailability } from "./lib/codex-exec
 import { loadPromptTemplate, interpolateTemplate } from "./lib/prompts.mjs";
 import { getConfig, listJobs } from "./lib/state.mjs";
 import { sortJobsNewestFirst } from "./lib/job-control.mjs";
-import { SESSION_ID_ENV } from "./lib/tracked-jobs.mjs";
+import { blockStopDecision, isReviewableStop, normalizeHookInput } from "./lib/hook-input.mjs";
+import { readSessionId, SESSION_ID_ENV } from "./lib/tracked-jobs.mjs";
 import { resolveWorkspaceRoot } from "./lib/workspace.mjs";
 
 // Kept below the Stop hook's own timeout in hooks.json (960 s) so that, on expiry, the companion
@@ -39,16 +40,16 @@ function logNote(message) {
   process.stderr.write(`${message}\n`);
 }
 
-function filterJobsForCurrentSession(jobs, input = {}) {
-  const sessionId = input.session_id || process.env[SESSION_ID_ENV] || null;
+function filterJobsForCurrentSession(jobs, hook) {
+  const sessionId = hook.sessionId || readSessionId(process.env);
   if (!sessionId) {
     return jobs;
   }
   return jobs.filter((job) => job.sessionId === sessionId);
 }
 
-function buildStopReviewPrompt(input = {}) {
-  const lastAssistantMessage = String(input.last_assistant_message ?? "").trim();
+function buildStopReviewPrompt(hook) {
+  const lastAssistantMessage = hook.lastAssistantMessage;
   const template = loadPromptTemplate(ROOT_DIR, "stop-review-gate");
   const claudeResponseBlock = lastAssistantMessage
     ? ["Previous Claude response:", lastAssistantMessage].join("\n")
@@ -96,12 +97,12 @@ function parseStopReviewOutput(rawOutput) {
   };
 }
 
-function runStopReview(cwd, input = {}) {
+function runStopReview(cwd, hook) {
   const scriptPath = path.join(SCRIPT_DIR, "codex-companion.mjs");
-  const prompt = buildStopReviewPrompt(input);
+  const prompt = buildStopReviewPrompt(hook);
   const childEnv = {
     ...process.env,
-    ...(input.session_id ? { [SESSION_ID_ENV]: input.session_id } : {})
+    ...(hook.sessionId ? { [SESSION_ID_ENV]: hook.sessionId } : {})
   };
   const result = spawnSync(process.execPath, [scriptPath, "task", "--json", prompt], {
     cwd,
@@ -142,18 +143,18 @@ function runStopReview(cwd, input = {}) {
 }
 
 function main() {
-  const input = readHookInput();
-  const cwd = input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd();
+  const hook = normalizeHookInput(readHookInput());
+  const cwd = hook.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd();
   const workspaceRoot = resolveWorkspaceRoot(cwd);
   const config = getConfig(workspaceRoot);
 
-  const jobs = sortJobsNewestFirst(filterJobsForCurrentSession(listJobs(workspaceRoot), input));
+  const jobs = sortJobsNewestFirst(filterJobsForCurrentSession(listJobs(workspaceRoot), hook));
   const runningJob = jobs.find((job) => job.status === "queued" || job.status === "running");
   const runningTaskNote = runningJob
     ? `Codex task ${runningJob.id} is still running. Check /codex:status and use /codex:cancel ${runningJob.id} if you want to stop it before ending the session.`
     : null;
 
-  if (!config.stopReviewGate) {
+  if (!config.stopReviewGate || !isReviewableStop(hook)) {
     logNote(runningTaskNote);
     return;
   }
@@ -165,12 +166,9 @@ function main() {
     return;
   }
 
-  const review = runStopReview(cwd, input);
+  const review = runStopReview(cwd, hook);
   if (!review.ok) {
-    emitDecision({
-      decision: "block",
-      reason: runningTaskNote ? `${runningTaskNote} ${review.reason}` : review.reason
-    });
+    emitDecision(blockStopDecision(hook.host, runningTaskNote ? `${runningTaskNote} ${review.reason}` : review.reason));
     return;
   }
 

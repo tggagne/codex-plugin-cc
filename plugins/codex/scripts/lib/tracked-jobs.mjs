@@ -4,6 +4,13 @@ import process from "node:process";
 import { readJobFile, resolveJobFile, resolveJobLogFile, upsertJob, writeJobFile } from "./state.mjs";
 
 export const SESSION_ID_ENV = "CODEX_COMPANION_SESSION_ID";
+// Antigravity sets this in the agent's shell; it has no way to pass a hook's value to later commands.
+export const ANTIGRAVITY_SESSION_ID_ENV = "ANTIGRAVITY_CONVERSATION_ID";
+
+/** The host session this run belongs to: Claude Code's, exported by the SessionStart hook, else Antigravity's. */
+export function readSessionId(env = process.env) {
+  return env?.[SESSION_ID_ENV] || env?.[ANTIGRAVITY_SESSION_ID_ENV] || null;
+}
 
 export function nowIso() {
   return new Date().toISOString();
@@ -59,7 +66,7 @@ export function createJobLogFile(workspaceRoot, jobId, title) {
 
 export function createJobRecord(base, options = {}) {
   const env = options.env ?? process.env;
-  const sessionId = env[options.sessionIdEnv ?? SESSION_ID_ENV];
+  const sessionId = options.sessionIdEnv ? env[options.sessionIdEnv] : readSessionId(env);
   return {
     ...base,
     createdAt: nowIso(),
