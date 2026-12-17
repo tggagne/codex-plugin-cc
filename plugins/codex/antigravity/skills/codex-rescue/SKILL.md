@@ -22,6 +22,7 @@ Then run:
 node "$CODEX_COMPANION" task [--background] [--write] [--resume|--fresh] [--model <model|spark>] [--effort <none|minimal|low|medium|high|xhigh>] "<what Codex should do>"
 ```
 
+- Before running anything, make sure the request says what Codex should do. If the user gave no request, or only something to look at with no instruction (a link, a pull request, a file or an error message alone), ask what Codex should do with it, then run with their answer added. Starting Codex without a task only makes it ask the same question.
 - Pass the user's request as the prompt, in their words. Put flags before it, not inside it.
 - Add `--write` only when the user wants Codex to change files.
 - Add `--resume` when the user asks to continue, keep going or follow up on the last Codex task; otherwise add `--fresh`. Resume continues the exact Codex thread this plugin recorded for this conversation, or fails with a clear message.
