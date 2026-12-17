@@ -6,6 +6,17 @@ This is a fork of [openai/codex-plugin-cc](https://github.com/openai/codex-plugi
 [tggagne/codex-plugin-cc](https://github.com/tggagne/codex-plugin-cc). It is not affiliated with or
 endorsed by OpenAI. The commands work the same way as upstream's; what changes is how the plugin runs Codex.
 
+## Why This Fork Exists
+
+The original plugin leaves a "Codex Companion Task" session in the Codex desktop app for every run, and a
+background helper process that is only shut down when the Claude session ends cleanly. On one developer's
+laptop that had grown to 1,899 sessions and 47 leftover helper processes using about 2.9 GB of memory.
+
+Both problems are reported in the original project's issue tracker (for example
+[#282](https://github.com/openai/codex-plugin-cc/issues/282) for the sessions and
+[#543](https://github.com/openai/codex-plugin-cc/issues/543) for the processes), and no changes have been
+merged there since July 2026. This fork fixes them by changing how Codex is started, as described below.
+
 ## What This Fork Changes
 
 Upstream drives a long-lived Codex app server, shared through a per-session broker. This fork runs every
