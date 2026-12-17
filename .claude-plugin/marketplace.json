@@ -5,13 +5,13 @@
   },
   "metadata": {
     "description": "Fork of openai/codex-plugin-cc that runs every Codex call as a finite `codex exec` process. Not affiliated with or endorsed by OpenAI.",
-    "version": "2.0.0"
+    "version": "2.1.0"
   },
   "plugins": [
     {
       "name": "codex",
       "description": "Use Codex from Claude Code to review code or delegate tasks (exec-based fork, based on openai/codex-plugin-cc).",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "author": {
         "name": "Tom Gagne",
         "url": "https://github.com/tggagne/codex-plugin-cc"

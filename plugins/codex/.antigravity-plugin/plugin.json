@@ -1,6 +1,6 @@
 {
   "name": "codex",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Use Codex from Antigravity or Claude Code to review code or delegate tasks (exec-based fork, based on openai/codex-plugin-cc).",
   "author": {
     "name": "Tom Gagne",
@@ -8,5 +8,7 @@
   },
   "homepage": "https://github.com/tggagne/codex-plugin-cc",
   "repository": "https://github.com/tggagne/codex-plugin-cc",
-  "skills": ["antigravity/skills"]
+  "skills": [
+    "antigravity/skills"
+  ]
 }
