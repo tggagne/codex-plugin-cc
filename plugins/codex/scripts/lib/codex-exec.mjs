@@ -1,7 +1,7 @@
 /**
  * The single Codex runner. Every Codex call is one finite `codex exec` process:
  * the prompt goes in on stdin, events come back as JSONL on stdout, and the final
- * message is read from the `-o` file. Each run writes its own rollout log under
+ * message is read from the `--output-last-message` file. Each run writes its own rollout log under
  * the Codex sessions directory, so token usage is always recorded.
  *
  * @typedef {((update: string | { message: string, phase?: string | null, threadId?: string | null, codexPid?: number | null, stderrMessage?: string | null, logTitle?: string | null, logBody?: string | null }) => void)} ProgressReporter
@@ -482,8 +482,8 @@ function effortArgs(effort) {
 }
 
 /**
- * Fresh task: `codex exec -s <sandbox> -C <root> --skip-git-repo-check --json -o <file> [-m] [-c effort] [--output-schema] -`.
- * Resume:     `codex exec resume --skip-git-repo-check --json -o <file> -c sandbox_mode=<sandbox> [-m] [-c effort] <threadId> -`.
+ * Fresh task: `codex exec -s <sandbox> -C <root> --skip-git-repo-check --json --output-last-message <file> [-m] [-c effort] [--output-schema] -`.
+ * Resume:     `codex exec resume --skip-git-repo-check --json --output-last-message <file> -c sandbox_mode=<sandbox> [-m] [-c effort] <threadId> -`.
  * `resume` has no -s or -C, so cwd is set on the spawn and the sandbox goes through -c.
  * Tasks may run outside a Git repository (the workspace root then falls back to the cwd), so both
  * skip Codex's Git-repository check.
@@ -495,7 +495,7 @@ export async function runCodexTask(cwd, options) {
     throw new Error("A prompt is required for this Codex run.");
   }
 
-  const outputArgs = ["--skip-git-repo-check", "--json", "-o", options.outputFile];
+  const outputArgs = ["--skip-git-repo-check", "--json", "--output-last-message", options.outputFile];
   let args;
   if (options.resumeThreadId) {
     emitProgress(options.onProgress, `Resuming Codex thread ${options.resumeThreadId}.`, "starting");
@@ -654,7 +654,7 @@ export function findSubthreadUsage(parentThreadId, { sinceMs, untilMs = Date.now
 }
 
 /**
- * Built-in review: `codex exec review --uncommitted | --base <ref> -c sandbox_mode=read-only [-m] --json -o <file>`.
+ * Built-in review: `codex exec review --uncommitted | --base <ref> -c sandbox_mode=read-only [-m] --json --output-last-message <file>`.
  */
 export async function runCodexReview(cwd, options) {
   const targetArgs = options.target.mode === "branch" ? ["--base", options.target.baseRef] : ["--uncommitted"];
@@ -669,7 +669,7 @@ export async function runCodexReview(cwd, options) {
       "sandbox_mode=read-only",
       ...modelArgs(options.model),
       "--json",
-      "-o",
+      "--output-last-message",
       options.outputFile
     ],
     cwd,

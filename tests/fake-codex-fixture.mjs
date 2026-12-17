@@ -7,7 +7,7 @@ import { writeExecutable } from "./helpers.mjs";
 /**
  * Installs a fake `codex` binary that emulates the parts of the CLI the plugin uses:
  * `--version`, `login status`, the `exec` / `exec resume` / `exec review` help texts, and
- * `codex exec` runs (JSONL events on stdout, final message in the `-o` file).
+ * `codex exec` runs (JSONL events on stdout, final message in the `--output-last-message` file).
  * Every exec invocation is recorded in fake-codex-state.json (`execs`, `lastExec`).
  */
 export function installFakeCodex(binDir, behavior = "default") {
@@ -107,9 +107,14 @@ function parseExecArgs(argv) {
     parsed.mode = argv[0];
     index = 1;
   }
-  const valueFlags = new Set(["-s", "--sandbox", "-C", "--cd", "-o", "--output-last-message", "-m", "--model", "-c", "--config", "--output-schema", "--base", "--commit"]);
+  const valueFlags = new Set(["-s", "--sandbox", "-C", "--cd", "--output-last-message", "-m", "--model", "-c", "--config", "--output-schema", "--base", "--commit"]);
   for (; index < argv.length; index += 1) {
     const arg = argv[index];
+    // The capability probe only vouches for the long form, so the fake has no -o alias.
+    if (arg === "-o") {
+      process.stderr.write("error: unexpected argument '-o' found\\n");
+      process.exit(2);
+    }
     if (valueFlags.has(arg)) {
       const value = argv[index + 1];
       index += 1;
@@ -119,7 +124,7 @@ function parseExecArgs(argv) {
         parsed.sandbox = value;
       } else if (arg === "-C" || arg === "--cd") {
         parsed.cd = value;
-      } else if (arg === "-o" || arg === "--output-last-message") {
+      } else if (arg === "--output-last-message") {
         parsed.outputFile = value;
       } else if (arg === "-m" || arg === "--model") {
         parsed.model = value;
