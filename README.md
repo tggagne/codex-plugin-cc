@@ -28,7 +28,18 @@ exits when the run ends. That gives:
 - **No broker and no leaked processes.** Each Codex process belongs to its job: cancelling a job, ending the Claude session, or the stop-gate timeout stops the Codex process too.
 - **Resume never silently starts over.** `--resume` continues the exact Codex thread recorded by the plugin's last task in this repository, or fails with a clear message. It never picks "the most recent session" and never falls back to a fresh thread.
 
-`/codex:transfer` is removed: it depended on the app server's session importer.
+### What Happened To `/codex:transfer`
+
+Upstream's `/codex:transfer` copied the current Claude Code conversation into Codex as a new, persistent
+thread and printed a `codex resume <session-id>` command, so you could carry on in Codex with the same
+context. It took the transcript from the plugin's `SessionStart` hook, or from `--source <claude-jsonl>`
+under `~/.claude/projects`.
+
+This fork removes it. The import is only available as an app-server request
+(`externalAgentConfig/import`); `codex exec` has no equivalent, and keeping the command would have meant
+bringing the app server back. Upstream's command used the same importer as the Codex desktop app's import of
+Claude history, so you can do the same conversion from the app. Unlike the companion sessions, an imported
+thread is meant to show up there.
 
 ### Install This Fork
 
@@ -304,6 +315,9 @@ Check out the Codex docs for more [configuration options](https://developers.ope
 ### Moving The Work Over To Codex
 
 `/codex:result` and `/codex:status` show each run's Codex session ID. You can continue that thread from a terminal with `codex exec resume <session-id>`, or interactively with `codex resume <session-id>`; both take a session ID. Exec runs do not appear in the Codex desktop app's session list.
+
+To move a whole Claude Code conversation into Codex, rather than a Codex run the plugin started, see
+[What Happened To `/codex:transfer`](#what-happened-to-codextransfer).
 
 ## FAQ
 
